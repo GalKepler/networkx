@@ -473,6 +473,32 @@ class TestAverageShortestPathLength:
         g.add_edge(0, 1)
         pytest.raises(nx.NetworkXError, nx.average_shortest_path_length, g)
 
+    @pytest.mark.parametrize("method", ["dijkstra", "bellman-ford", "floyd-warshall"])
+    def test_hidden_edges_disconnect_graph(self, method):
+        def hide_1_2(u, v, d):
+            return None if (u, v) in [(1, 2), (2, 1)] else 1
+
+        # Hiding edge (1, 2) disconnects the path graph.
+        G = nx.path_graph(4)
+        with pytest.raises(nx.NetworkXError, match="Graph is not connected"):
+            nx.average_shortest_path_length(G, weight=hide_1_2, method=method)
+
+        # Hiding arc (1, 2) leaves the directed cycle not strongly connected.
+        G = nx.cycle_graph(4, create_using=nx.DiGraph)
+        with pytest.raises(nx.NetworkXError, match="not strongly connected"):
+            nx.average_shortest_path_length(G, weight=hide_1_2, method=method)
+
+    @pytest.mark.parametrize("method", ["dijkstra", "bellman-ford", "floyd-warshall"])
+    def test_hidden_edges_still_connected(self, method):
+        def hide_0_2(u, v, d):
+            return None if (u, v) in [(0, 2), (2, 0)] else 1
+
+        # Hiding the chord leaves the 5-cycle, whose average is 1.5.
+        G = nx.cycle_graph(5)
+        G.add_edge(0, 2)
+        ans = nx.average_shortest_path_length(G, weight=hide_0_2, method=method)
+        assert ans == pytest.approx(1.5)
+
     def test_trivial_graph(self):
         """Tests that the trivial graph has average path length zero,
         since there is exactly one path of length zero in the trivial

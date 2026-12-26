@@ -352,7 +352,8 @@ def average_shortest_path_length(G, weight=None, method=None):
         returned by the function. The function must accept exactly
         three positional arguments: the two endpoints of an edge and
         the dictionary of edge attributes for that edge.
-        The function must return a number.
+        The function must return a number or None to indicate a hidden edge.
+        Hidden edges are ignored, so `G` must be connected without them.
 
     method : string, optional (default = 'unweighted' or 'dijkstra')
         The algorithm to use to compute the path lengths.
@@ -410,12 +411,15 @@ def average_shortest_path_length(G, weight=None, method=None):
     # For the special case of the trivial graph, return zero immediately.
     if n == 1:
         return 0
-    # Shortest path length is undefined if the graph is not strongly connected.
-    if G.is_directed() and not nx.is_strongly_connected(G):
-        raise nx.NetworkXError("Graph is not strongly connected.")
-    # Shortest path length is undefined if the graph is not connected.
-    if not G.is_directed() and not nx.is_connected(G):
-        raise nx.NetworkXError("Graph is not connected.")
+    # Shortest path length is undefined if the graph is not (strongly) connected.
+    if G.is_directed():
+        connected = nx.is_strongly_connected(G)
+        msg = "Graph is not strongly connected."
+    else:
+        connected = nx.is_connected(G)
+        msg = "Graph is not connected."
+    if not connected:
+        raise nx.NetworkXError(msg)
 
     # Compute all-pairs shortest paths.
     def path_length(v):
@@ -428,10 +432,23 @@ def average_shortest_path_length(G, weight=None, method=None):
 
     if method in single_source_methods:
         # Sum the distances for each (ordered) pair of source and target node.
-        s = sum(l for u in G for l in path_length(u).values())
+        s = 0
+        for u in G:
+            lengths = path_length(u)
+            # A weight function can hide edges by returning None, so some
+            # nodes may be unreachable even though `G` itself is connected.
+            if len(lengths) < n:
+                raise nx.NetworkXError(msg)
+            s += sum(lengths.values())
     else:
         if method == "floyd-warshall":
-            all_pairs = nx.floyd_warshall(G, weight=weight)
+            pred, all_pairs = nx.floyd_warshall_predecessor_and_distance(
+                G, weight=weight
+            )
+            # Hidden edges can leave nodes unreachable (see above). A node
+            # v != u is reachable from u iff it has a predecessor.
+            if any(len(pred.get(u, {}).keys() - {u}) < n - 1 for u in G):
+                raise nx.NetworkXError(msg)
             s = sum(sum(t.values()) for t in all_pairs.values())
         elif method == "floyd-warshall-numpy":
             s = float(nx.floyd_warshall_numpy(G, weight=weight).sum())
